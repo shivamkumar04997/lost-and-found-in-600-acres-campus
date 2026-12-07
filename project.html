@@ -1,0 +1,954 @@
+<!DOCTYPE html>
+<html lang="en" class="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>CampusCompass | 600-Acre Campus Wayfinder</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        campus: {
+                            north: '#3b82f6',    // Blue - North Academic Quad
+                            south: '#f97316',    // Orange - South Engineering & Tech Park
+                            east: '#8b5cf6',     // Purple - East Residential & Hostels
+                            west: '#10b981',     // Emerald - West Sports Complex & Stadium
+                            central: '#eab308',  // Amber/Gold - Central Library & Admin Hub
+                            botanical: '#14b8a6' // Teal - Botanical Gardens & Lake
+                        }
+                    },
+                    animation: {
+                        'pulse-ring': 'pulseRing 2s cubic-bezier(0.24, 0, 0.38, 1) infinite',
+                        'float': 'float 3s ease-in-out infinite',
+                    },
+                    keyframes: {
+                        pulseRing: {
+                            '0%': { transform: 'scale(0.8)', opacity: '0.8' },
+                            '100%': { transform: 'scale(2.4)', opacity: '0' },
+                        },
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-4px)' },
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* Custom scrollbars & subtle map textures */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(156, 163, 175, 0.4);
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: rgba(156, 163, 175, 0.7);
+        }
+        .map-grid-bg {
+            background-image: radial-gradient(circle, rgba(148, 163, 184, 0.25) 1px, transparent 1px);
+            background-size: 24px 24px;
+        }
+        .dark .map-grid-bg {
+            background-image: radial-gradient(circle, rgba(71, 85, 105, 0.35) 1px, transparent 1px);
+        }
+        .building-node {
+            transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.2s ease;
+            cursor: pointer;
+        }
+        .building-node:hover {
+            filter: brightness(1.1);
+        }
+        /* Prevent text selection during map drag */
+        .no-select {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 font-sans antialiased h-screen flex flex-col overflow-hidden transition-colors duration-200">
+
+    <!-- Top Navigation Bar -->
+    <header class="bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200 dark:border-slate-800 px-4 py-2.5 flex items-center justify-between z-30 shrink-0">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-blue-500 flex items-center justify-center text-white shadow-lg shadow-indigo-500/20">
+                <i data-lucide="compass" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <div class="flex items-center gap-2">
+                    <h1 class="font-extrabold text-lg tracking-tight leading-none">Campus<span class="text-indigo-600 dark:text-indigo-400">Compass</span></h1>
+                    <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        600 ACRES
+                    </span>
+                </div>
+                <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5 hidden sm:block">University Wayfinding & Live Campus Transit</p>
+            </div>
+        </div>
+
+        <!-- Quick Search Bar (Desktop & Tablet) -->
+        <div class="hidden md:flex items-center relative w-80 lg:w-96">
+            <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 pointer-events-none"></i>
+            <input type="text" id="global-search" placeholder="Search buildings, halls, labs, shuttle stops..." 
+                class="w-full pl-10 pr-4 py-2 text-sm bg-slate-100 dark:bg-slate-800/80 border border-transparent focus:border-indigo-500 focus:bg-white dark:focus:bg-slate-900 rounded-xl outline-none transition-all">
+            <div id="search-results-dropdown" class="hidden absolute top-full left-0 right-0 mt-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl max-h-72 overflow-y-auto z-50 divide-y divide-slate-100 dark:divide-slate-800">
+                <!-- Populated dynamically -->
+            </div>
+        </div>
+
+        <!-- Action Controls -->
+        <div class="flex items-center gap-2">
+            <!-- I'm Lost / Pin Me Button -->
+            <button id="btn-im-lost" onclick="triggerLostSimulation()" 
+                class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 active:scale-95 text-white font-semibold text-xs sm:text-sm shadow-md shadow-amber-500/20 transition-all cursor-pointer">
+                <i data-lucide="locate-fixed" class="w-4 h-4"></i>
+                <span>I'm Lost / Pin Me</span>
+            </button>
+
+            <!-- SOS Emergency Button -->
+            <button onclick="openSOSModal()" 
+                class="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 active:scale-95 text-white font-bold text-xs sm:text-sm shadow-md shadow-rose-600/25 transition-all cursor-pointer">
+                <i data-lucide="shield-alert" class="w-4 h-4"></i>
+                <span class="hidden sm:inline">SOS</span>
+            </button>
+
+            <!-- Dark/Light Theme Toggle -->
+            <button id="theme-toggle" onclick="toggleTheme()" aria-label="Toggle theme"
+                class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer">
+                <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+                <i data-lucide="sun" class="w-4 h-4 hidden dark:block"></i>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Layout -->
+    <div class="flex-1 flex flex-col lg:flex-row overflow-hidden relative">
+
+        <!-- Left / Bottom Navigation & Tools Sidebar -->
+        <aside id="sidebar-panel" class="w-full lg:w-[410px] xl:w-[440px] bg-white dark:bg-slate-900 border-t lg:border-t-0 lg:border-r border-slate-200 dark:border-slate-800 flex flex-col z-20 order-2 lg:order-1 h-[48vh] lg:h-full shrink-0 shadow-2xl lg:shadow-none">
+            
+            <!-- Feature Tabs -->
+            <div class="grid grid-cols-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 p-1.5 gap-1 shrink-0">
+                <button onclick="switchTab('route')" id="tab-route" class="tab-btn flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-semibold bg-white dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 shadow-sm transition-all cursor-pointer">
+                    <i data-lucide="navigation" class="w-4 h-4"></i>
+                    <span>Route</span>
+                </button>
+                <button onclick="switchTab('landmarks')" id="tab-landmarks" class="tab-btn flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800/60 transition-all cursor-pointer">
+                    <i data-lucide="eye" class="w-4 h-4"></i>
+                    <span>Find Me</span>
+                </button>
+                <button onclick="switchTab('shuttles')" id="tab-shuttles" class="tab-btn flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800/60 transition-all cursor-pointer">
+                    <i data-lucide="bus" class="w-4 h-4"></i>
+                    <span>Shuttles</span>
+                </button>
+                <button onclick="switchTab('explore')" id="tab-explore" class="tab-btn flex flex-col sm:flex-row items-center justify-center gap-1.5 py-2 px-2 rounded-lg text-xs font-medium text-slate-600 dark:text-slate-400 hover:bg-white/60 dark:hover:bg-slate-800/60 transition-all cursor-pointer">
+                    <i data-lucide="layers" class="w-4 h-4"></i>
+                    <span>Zones</span>
+                </button>
+            </div>
+
+            <!-- Tab Contents Container -->
+            <div class="flex-1 overflow-y-auto p-4 space-y-4">
+
+                <!-- 1. ROUTE FINDER TAB -->
+                <div id="panel-route" class="tab-panel space-y-4">
+                    <div class="bg-slate-50 dark:bg-slate-800/50 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Turn-by-Turn Navigator</span>
+                            <button onclick="swapRoutePoints()" class="text-xs font-medium text-indigo-600 dark:text-indigo-400 hover:underline flex items-center gap-1 cursor-pointer">
+                                <i data-lucide="arrow-up-down" class="w-3.5 h-3.5"></i> Swap
+                            </button>
+                        </div>
+
+                        <!-- Start Point -->
+                        <div class="relative">
+                            <label class="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1">Starting Location</label>
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full bg-blue-500 ring-4 ring-blue-500/20 shrink-0"></span>
+                                <select id="route-start" onchange="calculateRoute()" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-medium outline-none focus:border-indigo-500">
+                                    <option value="CURRENT_GPS">📍 My Current GPS Pin</option>
+                                    <!-- Populated by JS -->
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Destination Point -->
+                        <div class="relative">
+                            <label class="text-[11px] font-medium text-slate-500 dark:text-slate-400 block mb-1">Destination Building</label>
+                            <div class="flex items-center gap-2">
+                                <span class="w-2.5 h-2.5 rounded-full bg-rose-500 ring-4 ring-rose-500/20 shrink-0"></span>
+                                <select id="route-end" onchange="calculateRoute()" class="w-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-sm font-medium outline-none focus:border-indigo-500">
+                                    <option value="">Select destination...</option>
+                                    <!-- Populated by JS -->
+                                </select>
+                            </div>
+                        </div>
+
+                        <!-- Mode Selector -->
+                        <div class="grid grid-cols-2 gap-2 pt-1">
+                            <button id="mode-walk" onclick="setTravelMode('walk')" class="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow-sm transition-all cursor-pointer">
+                                <i data-lucide="footprints" class="w-3.5 h-3.5"></i> Pedestrian Walk
+                            </button>
+                            <button id="mode-shuttle" onclick="setTravelMode('shuttle')" class="py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer">
+                                <i data-lucide="bus" class="w-3.5 h-3.5"></i> Walk + Shuttle
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Route Summary & Directions Output -->
+                    <div id="route-output" class="space-y-3">
+                        <div class="text-center py-8 px-4 border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-2xl">
+                            <div class="w-12 h-12 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center mx-auto mb-3">
+                                <i data-lucide="map-pin" class="w-6 h-6"></i>
+                            </div>
+                            <h3 class="font-semibold text-sm">Where are you headed?</h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Select a destination above or click any building on the 600-acre campus map for instant turn-by-turn cues.</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 2. "FIND MY WAY" LANDMARK TRIANGULATOR TAB -->
+                <div id="panel-landmarks" class="tab-panel hidden space-y-4">
+                    <div class="bg-gradient-to-br from-indigo-50 to-blue-50 dark:from-indigo-950/40 dark:to-slate-900 p-4 rounded-2xl border border-indigo-100 dark:border-indigo-900/50">
+                        <div class="flex items-start gap-3">
+                            <div class="p-2 bg-indigo-600 text-white rounded-xl shrink-0">
+                                <i data-lucide="scan-eye" class="w-5 h-5"></i>
+                            </div>
+                            <div>
+                                <h3 class="font-bold text-sm text-slate-900 dark:text-white">Visual Landmark Triangulator</h3>
+                                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1 leading-relaxed">
+                                    GPS drifting between tall buildings? Tap <strong>1 to 3 landmarks</strong> you can currently see around you to triangulate your exact campus sector.
+                                </p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Selectable Landmark Chips -->
+                    <div>
+                        <div class="flex items-center justify-between mb-2">
+                            <span class="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Visible Landmarks Nearby</span>
+                            <button onclick="clearLandmarks()" class="text-xs text-slate-500 hover:text-indigo-600 cursor-pointer">Clear</button>
+                        </div>
+                        <div id="landmark-chips" class="flex flex-wrap gap-2">
+                            <!-- Populated by JS -->
+                        </div>
+                    </div>
+
+                    <!-- Triangulation Result Card -->
+                    <div id="triangulation-result" class="hidden bg-white dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-sm space-y-3">
+                        <!-- Populated dynamically -->
+                    </div>
+                </div>
+
+                <!-- 3. LIVE CAMPUS SHUTTLE TRACKER TAB -->
+                <div id="panel-shuttles" class="tab-panel hidden space-y-4">
+                    <div class="flex items-center justify-between">
+                        <div>
+                            <h3 class="font-bold text-sm">Live Campus Transit Loops</h3>
+                            <p class="text-xs text-slate-500 dark:text-slate-400">Real-time GPS telemetry across 600 acres</p>
+                        </div>
+                        <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                            <span class="w-2 h-2 rounded-full bg-emerald-500 animate-ping"></span> Live
+                        </span>
+                    </div>
+
+                    <!-- Shuttle Loop Filter Toggles -->
+                    <div class="flex gap-2">
+                        <button onclick="toggleLoopVisibility('red')" id="toggle-loop-red" class="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold bg-rose-50 dark:bg-rose-950/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 flex items-center justify-center gap-1.5 cursor-pointer">
+                            <span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span> Red Loop
+                        </button>
+                        <button onclick="toggleLoopVisibility('blue')" id="toggle-loop-blue" class="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 flex items-center justify-center gap-1.5 cursor-pointer">
+                            <span class="w-2.5 h-2.5 rounded-full bg-blue-500"></span> Blue Loop
+                        </button>
+                        <button onclick="toggleLoopVisibility('green')" id="toggle-loop-green" class="flex-1 py-1.5 px-2.5 rounded-xl text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 flex items-center justify-center gap-1.5 cursor-pointer">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> Green Loop
+                        </button>
+                    </div>
+
+                    <!-- Shuttle Status Cards -->
+                    <div id="shuttle-cards-list" class="space-y-3">
+                        <!-- Populated & updated live by JS -->
+                    </div>
+                </div>
+
+                <!-- 4. ZONES & BUILDINGS DIRECTORY TAB -->
+                <div id="panel-explore" class="tab-panel hidden space-y-3">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-bold text-sm">6 Campus Sectors (600 Acres)</h3>
+                        <span class="text-xs text-slate-500">Tap zone to focus</span>
+                    </div>
+                    <div id="zones-directory" class="space-y-2.5">
+                        <!-- Populated by JS -->
+                    </div>
+                </div>
+
+            </div>
+        </aside>
+
+        <!-- Main Interactive 600-Acre Campus Map Viewport -->
+        <main class="flex-1 relative bg-slate-100 dark:bg-slate-950 map-grid-bg overflow-hidden order-1 lg:order-2 flex flex-col">
+            
+            <!-- Mobile Search Bar Overlay -->
+            <div class="md:hidden absolute top-3 left-3 right-3 z-20">
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute left-3.5 top-2.5 pointer-events-none"></i>
+                    <input type="text" id="mobile-search" placeholder="Search campus buildings or landmarks..." 
+                        class="w-full pl-10 pr-4 py-2 text-xs bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg outline-none focus:border-indigo-500">
+                    <div id="mobile-search-dropdown" class="hidden absolute top-full left-0 right-0 mt-1 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl shadow-xl max-h-56 overflow-y-auto z-50 divide-y divide-slate-100 dark:divide-slate-800"></div>
+                </div>
+            </div>
+
+            <!-- Live GPS Status Pill (Top Left on Desktop, Below Search on Mobile) -->
+            <div class="absolute top-14 md:top-4 left-3 md:left-4 z-10 flex flex-wrap items-center gap-2 pointer-events-none">
+                <div class="pointer-events-auto bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200 dark:border-slate-800 px-3 py-1.5 rounded-xl shadow-md flex items-center gap-2.5">
+                    <span class="relative flex h-2.5 w-2.5">
+                        <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+                        <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-600"></span>
+                    </span>
+                    <div class="text-xs">
+                        <span class="text-slate-500 dark:text-slate-400">You are in:</span>
+                        <strong id="hud-current-zone" class="font-bold text-slate-900 dark:text-white ml-1">Central Library Hub</strong>
+                    </div>
+                </div>
+
+                <!-- Drag/Click Hint -->
+                <div class="hidden sm:flex pointer-events-auto bg-slate-900/80 dark:bg-slate-800/90 text-white backdrop-blur-md px-3 py-1.5 rounded-xl text-[11px] font-medium items-center gap-1.5 shadow-md">
+                    <i data-lucide="mouse-pointer-click" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span>Drag blue pin or double-click map to move location</span>
+                </div>
+            </div>
+
+            <!-- Map Layer Toggles & Zoom Controls (Top Right / Bottom Right) -->
+            <div class="absolute top-14 md:top-4 right-3 md:right-4 z-10 flex flex-col gap-2">
+                <button onclick="toggleBlueLights()" id="btn-toggle-bluelight" title="Toggle Emergency Blue-Light Poles"
+                    class="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200 dark:border-slate-800 shadow-md text-slate-600 dark:text-slate-300 hover:text-blue-600 transition-colors cursor-pointer">
+                    <i data-lucide="siren" class="w-4 h-4"></i>
+                </button>
+                <button onclick="zoomMap(0.2)" title="Zoom In"
+                    class="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200 dark:border-slate-800 shadow-md text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                </button>
+                <button onclick="zoomMap(-0.2)" title="Zoom Out"
+                    class="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200 dark:border-slate-800 shadow-md text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
+                    <i data-lucide="minus" class="w-4 h-4"></i>
+                </button>
+                <button onclick="resetMapView()" title="Reset Campus View"
+                    class="p-2.5 rounded-xl bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200 dark:border-slate-800 shadow-md text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer">
+                    <i data-lucide="maximize-2" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Interactive SVG Campus Map Canvas -->
+            <div id="map-viewport" class="w-full h-full flex items-center justify-center overflow-hidden cursor-grab active:cursor-grabbing no-select relative">
+                <svg id="campus-svg" viewBox="0 0 1200 900" class="w-full h-full max-w-none transition-transform duration-150 ease-out" preserveAspectRatio="xMidYMid meet">
+                    <defs>
+                        <!-- Soft Drop Shadows -->
+                        <filter id="zone-shadow" x="-10%" y="-10%" width="120%" height="120%">
+                            <feDropShadow dx="0" dy="6" stdDeviation="8" flood-color="#0f172a" flood-opacity="0.08"/>
+                        </filter>
+                        <filter id="pin-shadow" x="-30%" y="-30%" width="160%" height="160%">
+                            <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#000000" flood-opacity="0.35"/>
+                        </filter>
+                        <!-- Water Pattern for Botanical Lake -->
+                        <pattern id="lake-waves" width="20" height="10" patternUnits="userSpaceOnUse">
+                            <path d="M 0 5 Q 5 0, 10 5 T 20 5" fill="none" stroke="rgba(255,255,255,0.25)" stroke-width="1.5"/>
+                        </pattern>
+                    </defs>
+
+                    <!-- Transform Group for Pan & Zoom -->
+                    <g id="map-transform-group">
+                        
+                        <!-- Campus Outer Boundary (600-Acre Perimeter Trail) -->
+                        <path d="M 90,80 L 1110,80 Q 1140,80 1140,110 L 1140,790 Q 1140,820 1110,820 L 90,820 Q 60,820 60,790 L 60,110 Q 60,80 90,80 Z" 
+                            class="fill-slate-200/40 dark:fill-slate-900/60 stroke-slate-300 dark:stroke-slate-700" stroke-width="3" stroke-dasharray="10,8"/>
+
+                        <!-- ZONE 1: NORTH ACADEMIC QUAD (Blue) -->
+                        <g id="zone-poly-north" onclick="focusZone('north')" class="cursor-pointer transition-opacity hover:opacity-95">
+                            <path d="M 360,95 L 820,95 L 790,320 L 390,320 Z" 
+                                fill="rgba(59, 130, 246, 0.14)" stroke="#3b82f6" stroke-width="2.5" filter="url(#zone-shadow)"/>
+                            <text x="590" y="128" text-anchor="middle" class="fill-blue-700 dark:fill-blue-300 font-extrabold text-[13px] tracking-widest uppercase">North Academic Quad</text>
+                        </g>
+
+                        <!-- ZONE 4: WEST SPORTS COMPLEX & STADIUM (Emerald) -->
+                        <g id="zone-poly-west" onclick="focusZone('west')" class="cursor-pointer transition-opacity hover:opacity-95">
+                            <path d="M 85,120 L 350,120 L 370,560 L 85,560 Z" 
+                                fill="rgba(16, 185, 129, 0.14)" stroke="#10b981" stroke-width="2.5" filter="url(#zone-shadow)"/>
+                            <text x="220" y="152" text-anchor="middle" class="fill-emerald-700 dark:fill-emerald-300 font-extrabold text-[13px] tracking-widest uppercase">West Sports Complex</text>
+                        </g>
+
+                        <!-- ZONE 3: EAST RESIDENTIAL & HOSTELS (Purple) -->
+                        <g id="zone-poly-east" onclick="focusZone('east')" class="cursor-pointer transition-opacity hover:opacity-95">
+                            <path d="M 830,120 L 1115,120 L 1115,570 L 810,570 Z" 
+                                fill="rgba(139, 92, 246, 0.14)" stroke="#8b5cf6" stroke-width="2.5" filter="url(#zone-shadow)"/>
+                            <text x="970" y="152" text-anchor="middle" class="fill-purple-700 dark:fill-purple-300 font-extrabold text-[13px] tracking-widest uppercase">East Residential</text>
+                        </g>
+
+                        <!-- ZONE 5: CENTRAL LIBRARY & ADMIN HUB (Amber/Gold) -->
+                        <g id="zone-poly-central" onclick="focusZone('central')" class="cursor-pointer transition-opacity hover:opacity-95">
+                            <rect x="410" y="340" width="360" height="220" rx="28" 
+                                fill="rgba(234, 179, 8, 0.16)" stroke="#eab308" stroke-width="2.5" filter="url(#zone-shadow)"/>
+                            <text x="590" y="368" text-anchor="middle" class="fill-amber-700 dark:fill-amber-300 font-extrabold text-[13px] tracking-widest uppercase">Central Library & Admin Hub</text>
+                        </g>
+
+                        <!-- ZONE 6: BOTANICAL GARDENS & LAKE (Teal) -->
+                        <g id="zone-poly-botanical" onclick="focusZone('botanical')" class="cursor-pointer transition-opacity hover:opacity-95">
+                            <path d="M 85,580 L 420,580 L 420,800 L 85,800 Z" 
+                                fill="rgba(20, 184, 166, 0.16)" stroke="#14b8a6" stroke-width="2.5" filter="url(#zone-shadow)"/>
+                            <!-- Scenic Mirror Lake Graphic -->
+                            <ellipse cx="225" cy="705" rx="95" ry="52" fill="#0d9488" opacity="0.55"/>
+                            <ellipse cx="225" cy="705" rx="95" ry="52" fill="url(#lake-waves)"/>
+                            <text x="250" y="608" text-anchor="middle" class="fill-teal-700 dark:fill-teal-300 font-extrabold text-[13px] tracking-widest uppercase">Botanical Gardens & Lake</text>
+                        </g>
+
+                        <!-- ZONE 2: SOUTH ENGINEERING & TECH PARK (Orange) -->
+                        <g id="zone-poly-south" onclick="focusZone('south')" class="cursor-pointer transition-opacity hover:opacity-95">
+                            <path d="M 445,580 L 1115,580 L 1115,800 L 445,800 Z" 
+                                fill="rgba(249, 115, 22, 0.14)" stroke="#f97316" stroke-width="2.5" filter="url(#zone-shadow)"/>
+                            <text x="780" y="608" text-anchor="middle" class="fill-orange-700 dark:fill-orange-300 font-extrabold text-[13px] tracking-widest uppercase">South Engineering & Tech Park</text>
+                        </g>
+
+                        <!-- Main Pedestrian Walkways & Campus Boulevards -->
+                        <g id="campus-roads" class="stroke-slate-300 dark:stroke-slate-700" stroke-linecap="round" stroke-linejoin="round" fill="none">
+                            <!-- Grand Central Axis -->
+                            <line x1="590" y1="150" x2="590" y2="760" stroke-width="10"/>
+                            <line x1="590" y1="150" x2="590" y2="760" stroke="white" stroke-opacity="0.5" stroke-width="1.5" stroke-dasharray="6,6"/>
+                            <!-- East-West Academic Promenade -->
+                            <line x1="160" y1="450" x2="1040" y2="450" stroke-width="10"/>
+                            <line x1="160" y1="450" x2="1040" y2="450" stroke="white" stroke-opacity="0.5" stroke-width="1.5" stroke-dasharray="6,6"/>
+                            <!-- South Tech Connector -->
+                            <line x1="250" y1="660" x2="1020" y2="660" stroke-width="8"/>
+                            <!-- North Quad Loop -->
+                            <path d="M 240,230 L 960,230" stroke-width="8"/>
+                        </g>
+
+                        <!-- Campus Shuttle Loop Paths -->
+                        <g id="shuttle-paths-layer" fill="none" stroke-width="3.5" stroke-dasharray="8,6" opacity="0.75">
+                            <!-- Red Loop: Express Core & Engineering -->
+                            <path id="path-loop-red" d="M 460,230 L 720,230 L 720,450 L 960,450 L 960,710 L 520,710 L 520,450 L 460,450 Z" stroke="#f43f5e"/>
+                            <!-- Blue Loop: Perimeter Academic & Sports -->
+                            <path id="path-loop-blue" d="M 210,210 L 980,210 L 980,520 L 660,520 L 660,730 L 210,730 Z" stroke="#3b82f6"/>
+                            <!-- Green Loop: Botanical, Residential & Library -->
+                            <path id="path-loop-green" d="M 330,650 L 330,410 L 890,410 L 890,650 Z" stroke="#10b981"/>
+                        </g>
+
+                        <!-- Active Navigation Route Path Layer -->
+                        <g id="active-route-layer"></g>
+
+                        <!-- Emergency Blue-Light Poles Layer (Hidden by default until toggled or SOS) -->
+                        <g id="bluelight-poles-layer" class="hidden"></g>
+
+                        <!-- Buildings & Landmarks Layer (Populated by JS) -->
+                        <g id="buildings-layer"></g>
+
+                        <!-- Live Moving Shuttles Layer -->
+                        <g id="shuttles-layer"></g>
+
+                        <!-- Simulated "You Are Here" Live GPS Pin (Draggable) -->
+                        <g id="user-gps-pin" transform="translate(565, 445)" class="cursor-grab active:cursor-grabbing" filter="url(#pin-shadow)">
+                            <circle cx="0" cy="0" r="22" fill="#2563eb" opacity="0.25" class="animate-pulse-ring"/>
+                            <circle cx="0" cy="0" r="11" fill="#2563eb" stroke="#ffffff" stroke-width="3"/>
+                            <circle cx="0" cy="0" r="4" fill="#ffffff"/>
+                            <g transform="translate(0, -24)">
+                                <rect x="-38" y="-14" width="76" height="20" rx="10" fill="#1e293b"/>
+                                <text x="0" y="-1" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="700">YOU ARE HERE</text>
+                            </g>
+                        </g>
+
+                    </g>
+                </svg>
+            </div>
+
+            <!-- Selected Building Quick Floating Card (Bottom Center of Map) -->
+            <div id="building-detail-card" class="hidden absolute bottom-4 left-4 right-4 md:left-auto md:right-6 md:w-96 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200 dark:border-slate-700 rounded-2xl p-4 shadow-2xl z-20 transition-all">
+                <!-- Populated dynamically when a building is clicked -->
+            </div>
+
+            <!-- Map Legend Strip (Bottom Left on Desktop) -->
+            <div class="hidden xl:flex absolute bottom-4 left-4 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border border-slate-200 dark:border-slate-800 px-3.5 py-2 rounded-xl shadow-md items-center gap-4 text-[11px] font-medium">
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-blue-500"></span> North Quad</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500"></span> Central Hub</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-orange-500"></span> South Tech</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-purple-500"></span> East Hostels</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-emerald-500"></span> West Sports</span>
+                <span class="flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm bg-teal-500"></span> Botanical</span>
+            </div>
+        </main>
+    </div>
+
+    <!-- EMERGENCY & CAMPUS SECURITY SOS MODAL -->
+    <div id="sos-modal" class="hidden fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-900/60 rounded-3xl max-w-md w-full overflow-hidden shadow-2xl animate-[float_0.25s_ease-out]">
+            <!-- Modal Header -->
+            <div class="bg-gradient-to-r from-rose-600 to-red-600 p-5 text-white flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 bg-white/20 rounded-xl">
+                        <i data-lucide="shield-alert" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h2 class="font-extrabold text-lg leading-tight">Campus Security & SOS</h2>
+                        <p class="text-xs text-rose-100">24/7 Rapid Dispatch & Safe-Walk Escort</p>
+                    </div>
+                </div>
+                <button onclick="closeSOSModal()" class="p-1.5 rounded-lg hover:bg-white/20 transition-colors cursor-pointer">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-5 space-y-4">
+                <!-- Live Triangulated Location Code -->
+                <div class="bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 rounded-2xl p-3.5">
+                    <div class="flex items-center justify-between mb-1">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">Your Exact Campus Telemetry</span>
+                        <span class="text-[11px] font-mono text-emerald-600 dark:text-emerald-400 font-semibold">GPS LOCKED</span>
+                    </div>
+                    <p id="sos-location-summary" class="font-bold text-sm text-slate-900 dark:text-white">Central Library Plaza • Grid C4</p>
+                    <p id="sos-coords" class="text-xs font-mono text-slate-500 dark:text-slate-400 mt-0.5">30.7684° N, 76.5754° E • Code: CC-HUB-402</p>
+                    
+                    <button onclick="copySOSLocation()" class="mt-3 w-full py-2 px-3 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-500 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer">
+                        <i data-lucide="copy" class="w-3.5 h-3.5 text-indigo-600"></i>
+                        <span id="copy-sos-text">Copy Shareable Coordinates & Landmark Code</span>
+                    </button>
+                </div>
+
+                <!-- Nearest Blue-Light Emergency Pole -->
+                <div class="bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 rounded-2xl p-3.5 flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3">
+                        <div class="w-10 h-10 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-md shadow-blue-600/30">
+                            <i data-lucide="siren" class="w-5 h-5"></i>
+                        </div>
+                        <div>
+                            <span class="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">Nearest Blue-Light Pole</span>
+                            <h4 id="sos-nearest-pole" class="font-bold text-sm text-slate-900 dark:text-white">Pole #BL-04 (Library South Steps)</h4>
+                            <p id="sos-pole-dist" class="text-xs text-slate-600 dark:text-slate-300">~65 meters away (1 min walk)</p>
+                        </div>
+                    </div>
+                    <button onclick="routeToNearestPole()" class="px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shrink-0 cursor-pointer">
+                        Guide Me
+                    </button>
+                </div>
+
+                <!-- One-Tap Call Simulation Buttons -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+                    <button onclick="simulateEmergencyCall('Campus Police Dispatch (Ext. 911)')" class="py-3 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-600/20 cursor-pointer">
+                        <i data-lucide="phone-call" class="w-4 h-4"></i>
+                        <span>Call Campus Police</span>
+                    </button>
+                    <button onclick="simulateEmergencyCall('24/7 Safe-Walk Night Escort')" class="py-3 px-4 rounded-xl bg-slate-900 dark:bg-slate-800 hover:bg-slate-800 dark:hover:bg-slate-700 text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer">
+                        <i data-lucide="shield-check" class="w-4 h-4 text-emerald-400"></i>
+                        <span>Request Safe-Walk</span>
+                    </button>
+                </div>
+
+                <!-- Active Call Simulation Banner -->
+                <div id="sos-call-banner" class="hidden bg-emerald-600 text-white p-3 rounded-xl text-xs font-medium flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                        <span class="w-2.5 h-2.5 rounded-full bg-white animate-ping"></span>
+                        <span id="sos-call-status">Connecting to Dispatch...</span>
+                    </div>
+                    <button onclick="endSimulatedCall()" class="px-2.5 py-1 bg-black/25 hover:bg-black/40 rounded-lg font-bold cursor-pointer">End</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Non-intrusive Toast Notification -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- JavaScript Application Logic -->
+    <script>
+        /**
+         * CAMPUS COMPASS DATA MODEL (600-Acre Scale)
+         * Scale Calibration: 100 SVG units ≈ 280 meters (approx 3.5 mins walking speed at 80m/min).
+         * Entire 1200x900 canvas spans roughly 2.6 km x 1.9 km (~600 acres).
+         */
+        const ZONES = {
+            north: { id: 'north', name: 'North Academic Quad', color: '#3b82f6', badge: 'bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300', desc: 'Humanities, Sciences, Lecture Halls & Main Auditorium.' },
+            central: { id: 'central', name: 'Central Library & Admin Hub', color: '#eab308', badge: 'bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300', desc: '24/7 Founders Library, Clock Tower, Registrar & Student Union.' },
+            south: { id: 'south', name: 'South Engineering & Tech Park', color: '#f97316', badge: 'bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300', desc: 'Robotics Labs, Aerospace Hangar, AI Supercomputing & Innovation.' },
+            east: { id: 'east', name: 'East Residential & Hostels', color: '#8b5cf6', badge: 'bg-purple-100 text-purple-800 dark:bg-purple-950 dark:text-purple-300', desc: '12 Student Residence Halls, Dining Commons & Health Clinic.' },
+            west: { id: 'west', name: 'West Sports Complex & Stadium', color: '#10b981', badge: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300', desc: '40,000-Seat Titan Stadium, Olympic Aquatic Center & Track.' },
+            botanical: { id: 'botanical', name: 'Botanical Gardens & Lake', color: '#14b8a6', badge: 'bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-300', desc: '120-Acre Arboretum, Mirror Lake Boathouse & Glass Conservatory.' }
+        };
+
+        const BUILDINGS = [
+            // Central Hub
+            { id: 'lib', name: 'Founders 24/7 Library', code: 'LIB', zone: 'central', x: 530, y: 420, icon: 'book-open', shuttleStop: 'Central Plaza Stop', landmarks: ['Clock Tower', 'Glass Atrium', 'Fountain Plaza'], desc: '6-story main research library with silent study pods and tech desk.' },
+            { id: 'clock', name: 'Centennial Clock Tower & Admin', code: 'ADM', zone: 'central', x: 650, y: 420, icon: 'landmark', shuttleStop: 'Central Plaza Stop', landmarks: ['Clock Tower', 'Red Brick Arch', 'Fountain Plaza'], desc: 'Iconic 180-ft brick clock tower, admissions, and registrar offices.' },
+            { id: 'union', name: 'Student Union & Food Court', code: 'STU', zone: 'central', x: 590, y: 505, icon: 'coffee', shuttleStop: 'Union South Stop', landmarks: ['Fountain Plaza', 'Glass Atrium'], desc: 'Campus dining hub, bookstore, lounges, and student club offices.' },
+
+            // North Academic Quad
+            { id: 'sci', name: 'Curie Natural Sciences Hall', code: 'SCI', zone: 'north', x: 460, y: 210, icon: 'flask-conical', shuttleStop: 'North Quad West', landmarks: ['Red Brick Arch', 'Sundial Courtyard'], desc: 'Chemistry, biology, and molecular research laboratories.' },
+            { id: 'hum', name: 'Athena Humanities & Arts', code: 'HUM', zone: 'north', x: 590, y: 185, icon: 'graduation-cap', shuttleStop: 'North Quad West', landmarks: ['Sundial Courtyard', 'Marble Columns'], desc: 'Philosophy, history, languages, and fine arts galleries.' },
+            { id: 'aud', name: 'Grand Convocation Auditorium', code: 'AUD', zone: 'north', x: 720, y: 225, icon: 'mic-2', shuttleStop: 'North Quad East', landmarks: ['Marble Columns', 'Red Brick Arch'], desc: '2,500-seat symphony and keynote lecture hall.' },
+
+            // South Engineering & Tech Park
+            { id: 'eng', name: 'Tesla School of Engineering', code: 'ENG', zone: 'south', x: 550, y: 665, icon: 'cpu', shuttleStop: 'Tech Park Hub', landmarks: ['Solar Panels', 'Wind Turbine', 'Steel Bridge'], desc: 'Electrical, mechanical, and civil engineering headquarters.' },
+            { id: 'robo', name: 'Autonomous Robotics & AI Lab', code: 'RBT', zone: 'south', x: 770, y: 665, icon: 'bot', shuttleStop: 'Tech Park Hub', landmarks: ['Solar Panels', 'Geodesic Dome'], desc: 'Drone flight arena, cleanrooms, and high-performance computing.' },
+            { id: 'aero', name: 'Aerospace & Clean Energy Hangar', code: 'AER', zone: 'south', x: 990, y: 715, icon: 'rocket', shuttleStop: 'East Tech Gate', landmarks: ['Wind Turbine', 'Solar Panels'], desc: 'Propulsion wind tunnels and solar vehicle testing bay.' },
+
+            // East Residential & Hostels
+            { id: 'dorm_n', name: 'Oakwood & Pine Residence Halls', code: 'RES-N', zone: 'east', x: 940, y: 230, icon: 'home', shuttleStop: 'North Hostel Stop', landmarks: ['Red Brick Arch', 'Banyan Grove'], desc: 'Freshman and sophomore dormitories with 24-hour front desk.' },
+            { id: 'dining', name: 'East Commons Dining & Market', code: 'DIN', zone: 'east', x: 950, y: 375, icon: 'utensils', shuttleStop: 'Commons East Stop', landmarks: ['Banyan Grove', 'Glass Atrium'], desc: 'All-you-care-to-eat dining hall, grocery market, and mailroom.' },
+            { id: 'health', name: 'University Health & Wellness Center', code: 'MED', zone: 'east', x: 940, y: 505, icon: 'heart-pulse', shuttleStop: 'Commons East Stop', landmarks: ['Banyan Grove', 'Fountain Plaza'], desc: '24/7 urgent medical care, pharmacy, and counseling services.' },
+
+            // West Sports Complex & Stadium
+            { id: 'stadium', name: 'Titan Memorial Stadium', code: 'STD', zone: 'west', x: 205, y: 245, icon: 'trophy', shuttleStop: 'Stadium Gate 1', landmarks: ['Stadium Floodlights', 'Bronze Titan Statue'], desc: '40,000-capacity athletics stadium and varsity training center.' },
+            { id: 'pool', name: 'Olympic Aquatic & Rec Center', code: 'REC', zone: 'west', x: 220, y: 445, icon: 'waves', shuttleStop: 'Rec Center Stop', landmarks: ['Olympic Pool', 'Stadium Floodlights', 'Bronze Titan Statue'], desc: '50-meter indoor Olympic pool, climbing wall, and fitness courts.' },
+
+            // Botanical Gardens & Lake
+            { id: 'conservatory', name: 'Emerald Glass Conservatory', code: 'BOT', zone: 'botanical', x: 325, y: 650, icon: 'trees', shuttleStop: 'Botanical Gate', landmarks: ['Glass Conservatory', 'Lakefront', 'Wooden Pier'], desc: 'Tropical rainforest biome, desert pavilion, and herbarium.' },
+            { id: 'boathouse', name: 'Mirror Lake Boathouse & Pier', code: 'LAK', zone: 'botanical', x: 165, y: 745, icon: 'anchor', shuttleStop: 'Botanical Gate', landmarks: ['Lakefront', 'Wooden Pier', 'Glass Conservatory'], desc: 'Kayak rentals, lakeside study deck, and sunset amphitheater.' }
+        ];
+
+        const LANDMARKS_LIST = [
+            { name: 'Clock Tower', icon: 'clock', hint: 'Tall red-brick tower visible above central trees' },
+            { name: 'Red Brick Arch', icon: 'archway', hint: 'Historic ceremonial arch near North Quad' },
+            { name: 'Solar Panels', icon: 'sun', hint: 'Large rooftop & canopy solar arrays in South Tech' },
+            { name: 'Lakefront', icon: 'waves', hint: 'Open water & ducks on the southwest campus' },
+            { name: 'Olympic Pool', icon: 'droplets', hint: 'Curved aquatic center roof & diving boards' },
+            { name: 'Stadium Floodlights', icon: 'zap', hint: 'Four towering light masts on the west side' },
+            { name: 'Wind Turbine', icon: 'wind', hint: 'White vertical-axis turbine in Engineering Park' },
+            { name: 'Glass Conservatory', icon: 'flower-2', hint: 'Victorian glasshouse dome near the gardens' },
+            { name: 'Banyan Grove', icon: 'tree-deciduous', hint: 'Ancient shaded trees by the East hostels' },
+            { name: 'Fountain Plaza', icon: 'sparkles', hint: 'Tiered stone fountain between Library & Union' },
+            { name: 'Wooden Pier', icon: 'compass', hint: 'Boardwalk extending over Mirror Lake' },
+            { name: 'Geodesic Dome', icon: 'globe', hint: 'Silver spherical dome outside Robotics Lab' }
+        ];
+
+        const BLUE_LIGHT_POLES = [
+            { id: 'BL-01', name: 'North Quad Archway', x: 420, y: 240 },
+            { id: 'BL-02', name: 'Stadium East Concourse', x: 310, y: 310 },
+            { id: 'BL-03', name: 'Rec Center Walkway', x: 290, y: 465 },
+            { id: 'BL-04', name: 'Founders Library South Steps', x: 560, y: 455 },
+            { id: 'BL-05', name: 'East Commons Promenade', x: 875, y: 410 },
+            { id: 'BL-06', name: 'Mirror Lake Pier Entrance', x: 265, y: 675 },
+            { id: 'BL-07', name: 'Engineering Bridge North', x: 590, y: 615 },
+            { id: 'BL-08', name: 'Aerospace Hangar Gate', x: 920, y: 710 }
+        ];
+
+        // Shuttle Loop Waypoints & Live State
+        const SHUTTLE_LOOPS = {
+            red: {
+                id: 'red',
+                name: 'Red Express Loop',
+                subtitle: 'Central Hub ↔ South Tech ↔ East Hostels',
+                color: '#f43f5e',
+                badgeClass: 'bg-rose-500 text-white',
+                frequency: 'Every 6 mins',
+                stops: ['Central Plaza Stop', 'Tech Park Hub', 'East Tech Gate', 'Commons East Stop'],
+                waypoints: [
+                    { x: 460, y: 230 }, { x: 720, y: 230 }, { x: 720, y: 450 },
+                    { x: 960, y: 450 }, { x: 960, y: 710 }, { x: 520, y: 710 },
+                    { x: 520, y: 450 }, { x: 460, y: 450 }
+                ],
+                progress: 0.15,
+                speed: 0.0022,
+                visible: true
+            },
+            blue: {
+                id: 'blue',
+                name: 'Blue Perimeter Loop',
+                subtitle: 'North Quad ↔ Stadium ↔ Lake ↔ South',
+                color: '#3b82f6',
+                badgeClass: 'bg-blue-600 text-white',
+                frequency: 'Every 8 mins',
+                stops: ['North Quad West', 'Stadium Gate 1', 'Rec Center Stop', 'Botanical Gate', 'Tech Park Hub', 'North Hostel Stop'],
+                waypoints: [
+                    { x: 210, y: 210 }, { x: 980, y: 210 }, { x: 980, y: 520 },
+                    { x: 660, y: 520 }, { x: 660, y: 730 }, { x: 210, y: 730 }
+                ],
+                progress: 0.52,
+                speed: 0.0017,
+                visible: true
+            },
+            green: {
+                id: 'green',
+                name: 'Green Botanical & Union',
+                subtitle: 'Gardens ↔ Student Union ↔ East Dining',
+                color: '#10b981',
+                badgeClass: 'bg-emerald-600 text-white',
+                frequency: 'Every 5 mins',
+                stops: ['Botanical Gate', 'Union South Stop', 'Commons East Stop'],
+                waypoints: [
+                    { x: 330, y: 650 }, { x: 330, y: 410 },
+                    { x: 890, y: 410 }, { x: 890, y: 650 }
+                ],
+                progress: 0.78,
+                speed: 0.0025,
+                visible: true
+            }
+        };
+
+        // Application Runtime State
+        let state = {
+            userPos: { x: 565, y: 445 }, // Starts near Central Library Plaza
+            selectedBuildingId: null,
+            travelMode: 'walk', // 'walk' or 'shuttle'
+            selectedLandmarks: new Set(),
+            showBlueLights: false,
+            zoom: 1,
+            pan: { x: 0, y: 0 },
+            isDraggingPin: false,
+            isPanningMap: false,
+            dragStart: { x: 0, y: 0 }
+        };
+
+        /**
+         * INITIALIZATION
+         */
+        document.addEventListener('DOMContentLoaded', () => {
+            renderBuildingsOnMap();
+            renderBlueLightPoles();
+            populateDropdowns();
+            renderLandmarkChips();
+            renderZonesDirectory();
+            setupSearchListeners();
+            setupMapInteractions();
+            updateUserZoneHUD();
+            startShuttleAnimationLoop();
+            lucide.createIcons();
+        });
+
+        /**
+         * RENDER BUILDINGS ON SVG MAP
+         */
+        function renderBuildingsOnMap() {
+            const layer = document.getElementById('buildings-layer');
+            layer.innerHTML = '';
+
+            BUILDINGS.forEach(b => {
+                const zoneObj = ZONES[b.zone];
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.setAttribute('transform', `translate(${b.x}, ${b.y})`);
+                g.setAttribute('class', 'building-node');
+                g.setAttribute('data-id', b.id);
+                g.onclick = (e) => {
+                    e.stopPropagation();
+                    selectBuilding(b.id);
+                };
+
+                // Building footprint shape + badge
+                g.innerHTML = `
+                    <rect x="-20" y="-16" width="40" height="32" rx="8" fill="${zoneObj.color}" stroke="#ffffff" stroke-width="2.5" filter="url(#zone-shadow)"/>
+                    <text x="0" y="4" text-anchor="middle" fill="#ffffff" font-size="10" font-weight="800" letter-spacing="0.5">${b.code}</text>
+                    <g transform="translate(0, 26)">
+                        <rect x="-56" y="-9" width="112" height="16" rx="6" class="fill-white/95 dark:fill-slate-900/95 stroke-slate-200 dark:stroke-slate-700" stroke-width="1"/>
+                        <text x="0" y="2" text-anchor="middle" class="fill-slate-800 dark:fill-slate-100" font-size="9.5" font-weight="600">${truncateText(b.name, 19)}</text>
+                    </g>
+                `;
+                layer.appendChild(g);
+            });
+        }
+
+        function renderBlueLightPoles() {
+            const layer = document.getElementById('bluelight-poles-layer');
+            layer.innerHTML = '';
+            BLUE_LIGHT_POLES.forEach(pole => {
+                const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+                g.setAttribute('transform', `translate(${pole.x}, ${pole.y})`);
+                g.innerHTML = `
+                    <circle cx="0" cy="0" r="14" fill="#2563eb" opacity="0.25"/>
+                    <circle cx="0" cy="0" r="6" fill="#3b82f6" stroke="#ffffff" stroke-width="2"/>
+                    <text x="0" y="-10" text-anchor="middle" fill="#1d4ed8" font-size="9" font-weight="800">${pole.id}</text>
+                `;
+                layer.appendChild(g);
+            });
+        }
+
+        function truncateText(str, max) {
+            return str.length > max ? str.slice(0, max - 1) + '…' : str;
+        }
+
+        /**
+         * POPULATE ROUTE DROPDOWNS & DIRECTORIES
+         */
+        function populateDropdowns() {
+            const startSelect = document.getElementById('route-start');
+            const endSelect = document.getElementById('route-end');
+
+            // Group buildings by zone
+            Object.values(ZONES).forEach(zone => {
+                const groupStart = document.createElement('optgroup');
+                groupStart.label = zone.name;
+                const groupEnd = document.createElement('optgroup');
+                groupEnd.label = zone.name;
+
+                BUILDINGS.filter(b => b.zone === zone.id).forEach(b => {
+                    const opt1 = new Option(`${b.name} (${b.code})`, b.id);
+                    const opt2 = new Option(`${b.name} (${b.code})`, b.id);
+                    groupStart.appendChild(opt1);
+                    groupEnd.appendChild(opt2);
+                });
+
+                startSelect.appendChild(groupStart);
+                endSelect.appendChild(groupEnd);
+            });
+        }
+
+        function renderZonesDirectory() {
+            const container = document.getElementById('zones-directory');
+            container.innerHTML = '';
+
+            Object.values(ZONES).forEach(zone => {
+                const zoneBuildings = BUILDINGS.filter(b => b.zone === zone.id);
+                const card = document.createElement('div');
+                card.className = 'bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 rounded-2xl p-3.5 transition-all hover:border-indigo-400';
+                card.innerHTML = `
+                    <div class="flex items-center justify-between cursor-pointer" onclick="focusZone('${zone.id}')">
+                        <div class="flex items-center gap-2.5">
+                            <span class="w-3.5 h-3.5 rounded-full shrink-0" style="background-color: ${zone.color}"></span>
+                            <h4 class="font-bold text-xs sm:text-sm">${zone.name}</h4>
+                        </div>
+                        <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full ${zone.badge}">${zoneBuildings.length} Buildings</span>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1.5">${zone.desc}</p>
+                    <div class="flex flex-wrap gap-1.5 mt-2.5">
+                        ${zoneBuildings.map(b => `
+                            <button onclick="selectBuilding('${b.id}')" class="text-[11px] font-medium px-2.5 py-1 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:border-indigo-500 hover:text-indigo-600 transition-colors cursor-pointer">
+                                ${b.name}
+                            </button>
+                        `).join('')}
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        /**
+         * BUILDING SELECTION & FLOATING DETAIL CARD
+         */
+        function selectBuilding(buildingId) {
+            const b = BUILDINGS.find(item => item.id === buildingId);
+            if (!b) return;
+            state.selectedBuildingId = buildingId;
+
+            const zone = ZONES[b.zone];
+            const distMeters = calculateMeters(state.userPos, { x: b.x, y: b.y });
+            const walkMins = Math.max(1, Math.round(distMeters / 80));
+
+            const card = document.getElementById('building-detail-card');
+            card.classList.remove('hidden');
+            card.innerHTML = `
+                <div class="flex items-start justify-between gap-2">
+                    <div>
+                        <span class="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider ${zone.badge} mb-1">
+                            ${zone.name}
+                        </span>
+                        <h3 class="font-extrabold text-base text-slate-900 dark:text-white leading-snug">${b.name}</h3>
+                    </div>
+                    <button onclick="closeBuildingCard()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
+                        <i data-lucide="x" class="w-4 h-4"></i>
+                    </button>
+                </div>
+                <p class="text-xs text-slate-600 dark:text-slate-300 mt-1.5 leading-relaxed">${b.desc}</p>
+                
+                <div class="grid grid-cols-3 gap-2 my-3 bg-slate-50 dark:bg-slate-800/80 p-2.5 rounded-xl text-center">
+                    <div>
+                        <span class="text-[10px] text-slate-400 block">Distance</span>
+                        <strong class="text-xs font-bold">${distMeters} m</strong>
+                    </div>
+                    <div class="border-x border-slate-200 dark:border-slate-700">
+                        <span class="text-[10px] text-slate-400 block">Walk Time</span>
+                        <strong class="text-xs font-bold text-indigo-600 dark:text-indigo-400">${walkMins} min</strong>
+                    </div>
+                    <div>
+                        <span class="text-[10px] text-slate-400 block">Nearest Stop</span>
+                        <strong class="text-[11px] font-bold truncate block px-1">${b.shuttleStop.replace(' Stop', '')}</strong>
+                    </div>
+                </div>
+
+                <div class="flex gap-2">
+                    <button onclick="navigateToBuilding('${b.id}')" class="flex-1 py-2.5 px-3 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/20 cursor-pointer">
+                        <i data-lucide="navigation" class="w-3.5 h-3.5"></i> Directions Here
+                    </button>
+                    <button onclick="setPinToBuilding('${b.id}')" class="py-2.5 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer" title="Set my current location here">
+                        <i data-lucide="map-pin" class="w-3.5 h-3.5"></i> I'm Here
+                    </button>
+                </div>
+            `;
+            lucide.createIcons();
+        }
+
+        function closeBuildingCard() {
+            document.getElementById('building-detail-card').classList.add('hidden');
+            state.selectedBuildingId = null;
+        }
+
+        function navigateToBuilding(buildingId) {
+            switchTab('route');
+            document.getElementById('route-start').value = 'CURRENT_GPS';
+            document.getElementById('route-end').value = buildingId;
+            calculateRoute();
+            closeBuildingCard();
+        }
+
+        function setPinToBuilding(buildingId) {
+            const b = BUILDINGS.find(item => item.id === buildingId);
+            if (!b) return;
+            moveUserPin(b.x + 18, b.y + 18);
+            showToast(`Location pinned near ${b.name}`);
+            closeBuildingCard();
+        }
+
+        /**
+         * TURN-BY-TURN PEDESTRIAN & SHUTTLE ROUTE FINDER
+         */
+        function setTravelMode(mode) {
+            state.travelMode = mode;
+            const walkBtn = document.getElementById('mode-walk');
+            const shuttleBtn = document.getElementById('mode-shuttle');
+
+            if (mode === 'walk') {
+                walkBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow-sm transition-all cursor-pointer';
+                shuttleBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer';
+            } else {
+                shuttleBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-indigo-600 text-white shadow-sm transition-all cursor-pointer';
+                walkBtn.className = 'py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer';
+            }
+            calculateRoute();
+        }
+
+        function swapRoutePoints() {
+            const startEl = document.getElementById('route-start');
+            const endEl = document.getElementById('route-end');
+            if (!endEl.value) return;
+            const temp = startEl.value;
+            startEl.value = endEl.value;
+            endEl.value = temp === 'CURRENT_GPS' ? '' : temp;
+            calculateRoute();
+        }
+
+        function calculateRoute() {
+            const startVal = document.getElementById('route-start').value;
+            const endVal = document.getElementById('route-end').value;
+            const outputEl = document.getElementById('route-output');
+            const routeLayer = document.getElementById('active-route-layer');
+
+            if (!endVal) {
+                routeLayer.innerHTML = '';
+                return;
+            }
+
+            const endBuilding = BUILDINGS.find(b => b.id === endVal);
+            let startCoords, startName, startZoneName;
+
+            if (startVal === 'CURRENT_GPS') {
+                startCoords = { ...state.userPos };
